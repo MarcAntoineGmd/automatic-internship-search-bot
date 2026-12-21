@@ -114,7 +114,8 @@ The file is git-ignored because it includes your application statuses. Set `EXPO
   - gone, but the same role was re-posted there (same title, compatible province and term) → the link switches to the new posting;
   - gone → **❌ Fermé** (filter *Statut → Fermés (vérifiés)*), checked again after 3 days;
   - other sites (iCIMS, custom pages) only count as closed on a clear 404; otherwise they stay *Peut-être fermé*.
-    A rate limit or server error is retried on the next scan.
+    A busy site (rate limit, server error) is asked again after 6 h, and left alone for 3 days after 4 refusals in a row.
+    While a site is paused after HTTP 429 (Workday), its postings are skipped without a request and don't use up the 30.
 
 ### Manual DM verification (real Discord)
 1. Fill in `.env` and run `python -m bot`. The log should show `Logged in as …` and `Synced 8 slash commands to guild …`.
@@ -130,7 +131,7 @@ The file is git-ignored because it includes your application statuses. Set `EXPO
 
 ## 3. What gets notified
 
-### Sources (109 active in `sources.toml`)
+### Sources (80 active in `sources.toml`)
 
 | Type | Count | How |
 |---|---|---|
@@ -138,7 +139,7 @@ The file is git-ignored because it includes your application statuses. Set `EXPO
 | Greenhouse | 36 | `boards-api.greenhouse.io/v1/boards/<board>/jobs`: Lyft, Stripe, Pinterest, Databricks, Tower Research (Montréal), Hootsuite, Epic Games (Montréal), Faire, Geotab, Tenstorrent, Robinhood, Toast, Okta, D2L, MongoDB, AppDirect, Workleap, Poka, ShareGate, … |
 | Lever | 7 | `api.lever.co/v0/postings/<company>`: Waabi, Kepler, PointClickCare, Palantir, Wattpad, Spotify, Behaviour Interactive |
 | Ashby | 29 | `api.ashbyhq.com/posting-api/job-board/<org>`: Wealthsimple, Cohere, 1Password, KOHO, Neo, Jane, Jobber, Benevity, Hopper, Trulioo, Snowflake, TELUS Digital, … |
-| Workday | 29 | the public career-site JSON (`/wday/cxs/<tenant>/<site>/jobs`): RBC (×2), TD, BMO (×2), CIBC, Desjardins, Intact, NVIDIA, Thomson Reuters, Ciena, Manulife, Sun Life, Morgan Stanley, Warner Bros. Games, Cisco, CAE, BlackBerry, Interac, SOTI, Altera, Clio, OMERS, PSP, CDPQ, Canadian Tire, Salesforce, GM, Thales |
+| Workday | 0 (off) | turned off, see *Known limitations*; the public career-site JSON (`/wday/cxs/<tenant>/<site>/jobs`): RBC (×2), TD, BMO (×2), CIBC, Desjardins, Intact, NVIDIA, Thomson Reuters, Ciena, Manulife, Sun Life, Morgan Stanley, Warner Bros. Games, Cisco, CAE, BlackBerry, Interac, SOTI, Altera, Clio, OMERS, PSP, CDPQ, Canadian Tire, Salesforce, GM, Thales |
 | SmartRecruiters | 3 | `api.smartrecruiters.com/v1/companies/<id>/postings?country=ca`: Ubisoft, ServiceNow, Intelerad |
 | Eightfold | 2 | the public career-site JSON (`/api/pcsx/search?domain=…&location=Canada`): Autodesk (`jobs.autodesk.com`, which replaced its Workday site; the old Workday req id is kept so tracker links still match), Microsoft (`apply.careers.microsoft.com`) |
 
@@ -241,11 +242,12 @@ Create `bot/sources/<name>.py` with a `Source` subclass. Set `kind`, implement `
 ## 7. Known limitations
 - Workday board ids (except RBC, which was checked live) come from real application URLs in the trackers. Workday
   sometimes renames sites. A renamed site shows as a 4xx error in `/status`.
-- All Workday sites (RBC, TD, BMO, Desjardins, NVIDIA, …) share one rate limit. The bot checks them every 2 h (not every
-  scan), spaces its requests (2 at a time, 0.6 s apart) and, if Workday answers HTTP 429, leaves all Workday sites alone:
-  15 min, then 1 h, 4 h, 16 h, 24 h if it keeps happening (reset after a success; remembered across restarts). Those
-  sources show as failed in `/status` meanwhile; their postings are kept, are not marked closed, and most of them are
-  still covered by the trackers.
+- **Workday is turned off.** Since 2026-11-18 Workday answers HTTP 429 to every request from the bot, even after a full
+  day of silence, so it is blocking automated access rather than rate-limiting it. The bot doesn't disguise itself to get
+  around that, so the `[[workday]]` sources ship with `enabled = false`. Those companies (RBC, TD, BMO, Desjardins,
+  NVIDIA, …) still arrive through the trackers, with their Workday links. To try again, delete the `enabled = false`
+  lines: the bot then checks Workday every 2 h, 2 requests at a time 0.6 s apart, and after an HTTP 429 leaves every
+  Workday site alone for 15 min, 1 h, 4 h, 16 h, then 24 h (remembered across restarts).
 - Only one copy of the bot can run at a time (lock file `jobs.db.lock`). A second `python -m bot` logs
   "Another copy of the bot is already running" in `bot.log` and stops.
 - Workday's list endpoint only returns relative dates ("Posted 30+ Days Ago"). The exact date is read from the job detail, and older ones stay *unknown*.

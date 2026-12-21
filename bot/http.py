@@ -68,6 +68,11 @@ class HttpClient:
                 gate.blocked_until = max(gate.blocked_until, float(st.get("blocked_until") or 0))
                 gate.strikes = max(gate.strikes, int(st.get("strikes") or 0))
 
+    def is_paused(self, url: str) -> bool:
+        """True while the site's host group is paused after HTTP 429 (no request would be sent)."""
+        gate = self._gate(url)
+        return gate is not None and gate.blocked_until > time.time()
+
     def _gate(self, url: str) -> _HostGate | None:
         host = httpx.URL(url).host or ""
         for suffix, (conc, interval) in HOST_LIMITS.items():
@@ -117,10 +122,14 @@ class HttpClient:
                 await self._sleep(delay)
                 continue
             if resp.status_code == 429 and gate is not None:  # shared limit: don't retry, back off for real
+                if gate.blocked_until > time.time():
+                    return resp  # another request already hit the limit and paused the group: count it once
                 gate.strikes += 1
                 cooldown = min(RATE_LIMIT_MAX_COOLDOWN, RATE_LIMIT_COOLDOWN * 4 ** (gate.strikes - 1))
                 gate.blocked_until = time.time() + cooldown
-                log.warning("%s is rate-limiting the bot (HTTP 429); pausing it for %d min", gate.name, cooldown // 60)
+                # first time: a warning; while it keeps refusing, one quiet line per pause
+                log.log(logging.WARNING if gate.strikes == 1 else logging.INFO,
+                        "%s is refusing the bot (HTTP 429); pausing it for %d min", gate.name, cooldown // 60)
                 return resp
             if gate is not None and resp.status_code < 400:
                 gate.strikes = 0

@@ -280,43 +280,57 @@ company = "OpenAI"
 # Public career-site JSON: POST https://<host>/wday/cxs/<tenant>/<site>/jobs
 # search = [""] lists every posting on a student/early-talent site; otherwise we search
 # for student keywords to keep requests small.
+#
+# TURNED OFF (2026-12-21): since 2026-11-18 Workday answers HTTP 429 to every request from the bot, even after
+# a full day without any request, so this is a block on automated access, not a rate limit we can wait out.
+# The bot doesn't disguise itself to get around it. These companies' internships still arrive through the
+# trackers above (~800 postings with Workday links were still listed on 2026-12-20).
+# To try again later, delete the `enabled = false` lines below.
 [[workday]]
+enabled = false
 company = "Royal Bank of Canada"   # (live)
 host = "rbc.wd3.myworkdayjobs.com"
 site = "RBCEARLYTALENT1"
 search = [""]
 [[workday]]
+enabled = false
 company = "Royal Bank of Canada"   # (simplify)
 host = "rbc.wd3.myworkdayjobs.com"
 site = "rbcglobal1"
 search = ["intern", "co-op"]
 [[workday]]
+enabled = false
 company = "TD Bank"                # (simplify)
 host = "td.wd3.myworkdayjobs.com"
 site = "TD_Bank_Careers"
 search = ["intern", "co-op", "student"]
 [[workday]]
+enabled = false
 company = "Bank of Montreal"       # (simplify)
 host = "bmo.wd3.myworkdayjobs.com"
 site = "Campus"
 search = [""]
 [[workday]]
+enabled = false
 company = "Bank of Montreal"       # (simplify)
 host = "bmo.wd3.myworkdayjobs.com"
 site = "External"
 search = ["intern", "co-op"]
 [[workday]]
+enabled = false
 company = "CIBC"                   # (simplify)
 host = "cibc.wd3.myworkdayjobs.com"
 site = "campus"
 search = [""]
 [[workday]]
+enabled = false
 company = "Desjardins"             # (simplify)
 host = "desjardins.wd10.myworkdayjobs.com"
 site = "Desjardins"
 search = ["stage", "stagiaire", "intern", "co-op"]
 assume_country = "Canada"
 [[workday]]
+enabled = false
 company = "Intact"                 # (simplify)
 host = "intactfc.wd3.myworkdayjobs.com"
 site = "intactfc"
@@ -328,106 +342,127 @@ site = "uni"
 search = [""]
 enabled = false
 [[workday]]
+enabled = false
 company = "NVIDIA"                 # (simplify)
 host = "nvidia.wd5.myworkdayjobs.com"
 site = "NVIDIAExternalCareerSite"
 search = ["intern"]
 [[workday]]
+enabled = false
 company = "Thomson Reuters"        # (simplify)
 host = "thomsonreuters.wd5.myworkdayjobs.com"
 site = "External_Career_Site"
 search = ["intern", "co-op"]
 [[workday]]
+enabled = false
 company = "Ciena"                  # (simplify) Ottawa / Montréal / Québec City
 host = "ciena.wd5.myworkdayjobs.com"
 site = "Careers"
 search = ["intern", "co-op", "stagiaire"]
 [[workday]]
+enabled = false
 company = "Manulife"               # (simplify)
 host = "manulife.wd3.myworkdayjobs.com"
 site = "MFCJH_Jobs"
 search = ["intern", "co-op"]
 [[workday]]
+enabled = false
 company = "Sun Life"               # (simplify)
 host = "sunlife.wd3.myworkdayjobs.com"
 site = "Campus"
 search = [""]
 [[workday]]
+enabled = false
 company = "Morgan Stanley"         # (simplify) Montréal tech centre
 host = "ms.wd5.myworkdayjobs.com"
 site = "External"
 search = ["intern", "co-op"]
 [[workday]]
+enabled = false
 company = "Warner Bros. Games"     # (simplify) Montréal studio
 host = "warnerbros.wd5.myworkdayjobs.com"
 site = "global"
 search = ["intern", "co-op", "stagiaire"]
 [[workday]]
+enabled = false
 company = "Cisco"                  # (simplify) Ottawa / Toronto
 host = "cisco.wd5.myworkdayjobs.com"
 site = "cisco_careers"
 search = ["intern", "co-op"]
 [[workday]]
+enabled = false
 company = "CAE"                    # (simplify) Montréal
 host = "cae.wd3.myworkdayjobs.com"
 site = "career"
 search = ["intern", "co-op", "stage"]
 [[workday]]
+enabled = false
 company = "BlackBerry"             # (simplify) Waterloo / Ottawa
 host = "bb.wd3.myworkdayjobs.com"
 site = "Student"
 search = [""]
 [[workday]]
+enabled = false
 company = "Interac"                # (simplify) Toronto
 host = "interac.wd3.myworkdayjobs.com"
 site = "Interac"
 search = ["intern", "co-op"]
 [[workday]]
+enabled = false
 company = "SOTI"                   # (simplify) Mississauga
 host = "soti.wd3.myworkdayjobs.com"
 site = "SOTI-Next-Gen"
 search = [""]
 [[workday]]
+enabled = false
 company = "Altera"                 # (simplify) Toronto
 host = "altera.wd1.myworkdayjobs.com"
 site = "altera"
 search = ["intern", "co-op"]
 [[workday]]
+enabled = false
 company = "Clio"                   # (simplify) Vancouver / Toronto
 host = "clio.wd3.myworkdayjobs.com"
 site = "ClioCareerSite"
 search = ["intern", "co-op"]
 [[workday]]
+enabled = false
 company = "OMERS"                  # (simplify) Toronto
 host = "omers.wd3.myworkdayjobs.com"
 site = "omers_external"
 search = ["intern", "co-op", "student"]
 [[workday]]
+enabled = false
 company = "PSP Investments"        # (simplify) Montréal
 host = "investpsp.wd3.myworkdayjobs.com"
 site = "psp_careers"
 search = ["intern", "stage", "co-op"]
 [[workday]]
+enabled = false
 company = "CDPQ"                   # (simplify) Montréal
 host = "cdpq.wd10.myworkdayjobs.com"
 site = "CDPQ"
 search = ["stage", "intern"]
 [[workday]]
+enabled = false
 company = "Canadian Tire"          # (simplify) Toronto
 host = "canadiantirecorporation.wd3.myworkdayjobs.com"
 site = "Enterprise_External_Careers_Site"
 search = ["intern", "co-op"]
 [[workday]]
+enabled = false
 company = "Salesforce"             # (simplify) Toronto / Vancouver
 host = "salesforce.wd12.myworkdayjobs.com"
 site = "Futureforce_Internships"
 search = [""]
 [[workday]]
+enabled = false
 company = "General Motors"         # (simplify) Markham / Oshawa
 host = "generalmotors.wd5.myworkdayjobs.com"
 site = "Careers_GM"
 search = ["intern", "co-op"]
 [[workday]]
+enabled = false
 company = "Thales"                 # (simplify) Montréal / Québec City
 host = "thales.wd3.myworkdayjobs.com"
 site = "Careers"

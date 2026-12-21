@@ -87,7 +87,8 @@ CREATE TABLE IF NOT EXISTS link_checks (
     checked_at TEXT NOT NULL,
     status TEXT NOT NULL,
     url TEXT,
-    detail TEXT
+    detail TEXT,
+    attempts INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS source_checks (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -200,6 +201,7 @@ class Database:
             self.conn.execute("PRAGMA foreign_keys=ON")
             self.conn.executescript(SCHEMA)
             self._migrate()
+            self._add_missing_columns()
 
     def _migrate(self) -> None:
         """v2: per-source links + re-derived URL keys (Workday req ids like 26WD102151 were missed before)."""
@@ -216,6 +218,11 @@ class Database:
                     if key and not self._is_generic_url_key(key):
                         self.conn.execute("INSERT OR IGNORE INTO job_keys(key, job_id) VALUES(?, ?)", (key, r["id"]))
             self.set_meta("schema_version", SCHEMA_VERSION)
+
+    def _add_missing_columns(self) -> None:
+        cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(link_checks)").fetchall()}
+        if "attempts" not in cols:
+            self.conn.execute("ALTER TABLE link_checks ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0")
 
     def close(self) -> None:
         with self._lock:
@@ -382,17 +389,24 @@ class Database:
 
     # ------------------------------------------------------------------ link checks (bot/verify.py)
     def record_link_check(self, job_id: int, status: str, url: str | None, detail: str,
-                          now: datetime | None = None) -> None:
-        self._exec("""INSERT INTO link_checks(job_id, checked_at, status, url, detail) VALUES(?,?,?,?,?)
+                          now: datetime | None = None) -> int:
+        """Store the latest result. Returns how many "retry" results in a row this job now has."""
+        prev = self._one("SELECT status, attempts FROM link_checks WHERE job_id=?", (job_id,))
+        attempts = ((prev["attempts"] if prev and prev["status"] == "retry" else 0) + 1) if status == "retry" else 0
+        self._exec("""INSERT INTO link_checks(job_id, checked_at, status, url, detail, attempts) VALUES(?,?,?,?,?,?)
                       ON CONFLICT(job_id) DO UPDATE SET checked_at=excluded.checked_at, status=excluded.status,
-                      url=excluded.url, detail=excluded.detail""",
-                   (job_id, _iso(now or utcnow()), status, url, (detail or "")[:200]))
+                      url=excluded.url, detail=excluded.detail, attempts=excluded.attempts""",
+                   (job_id, _iso(now or utcnow()), status, url, (detail or "")[:200], attempts))
+        return attempts
 
-    def recent_link_checks(self, since: datetime) -> set[int]:
-        """Jobs checked since `since` whose result was closed/unknown (open ones are handled by VERIFY_TTL)."""
-        return {r["job_id"] for r in self._exec(
-            "SELECT job_id FROM link_checks WHERE checked_at >= ? AND status IN ('closed', 'unknown')",
-            (_iso(since),)).fetchall()}
+    def recent_link_checks(self, since: datetime, retry_since: datetime | None = None) -> set[int]:
+        """Jobs not due for another check: closed/unknown results since `since`, "retry" results since
+        `retry_since` (open ones are handled by VERIFY_TTL)."""
+        rows = self._exec(
+            """SELECT job_id FROM link_checks WHERE (checked_at >= ? AND status IN ('closed', 'unknown'))
+               OR (checked_at >= ? AND status = 'retry')""",
+            (_iso(since), _iso(retry_since) if retry_since else "9999")).fetchall()
+        return {r["job_id"] for r in rows}
 
     def verified_closed_ids(self) -> set[int]:
         return {r["job_id"] for r in self._exec("SELECT job_id FROM link_checks WHERE status='closed'").fetchall()}

@@ -192,16 +192,33 @@ async def test_server_errors_are_unknown_not_closed(db, router, status):
     assert stats["retry"] == 1 and db.verified_closed_ids() == set()
 
 
-async def test_rate_limited_lookups_are_retried_next_scan_but_unsupported_sites_wait(db, router):
-    wd = stale_job(db)
+async def test_busy_sites_are_retried_after_6_hours_and_given_up_after_4_refusals(db, router):
+    from bot.verify import MAX_RETRIES
+
     amd = stale_job(db, source_job_id="v2", title="Firmware Intern", url="https://careers.amd.com/jobs/91367")
-    router.add("GET", WD_API, httpx.Response(429))
+    kx = stale_job(db, source_job_id="v3", title="Developer Intern", url="https://kinaxis.jibeapply.com/jobs/35372")
     router.add("GET", r"careers\.amd\.com", httpx.Response(200, text="<html>job page</html>"))
+    router.add("GET", r"jibeapply\.com", httpx.Response(503))
     await LinkChecker(db, make_http(router, max_retries=0)).run(NOW)
-    assert db.link_check(wd)["status"] == "retry" and db.link_check(amd)["status"] == "unknown"
+    assert db.link_check(amd)["status"] == "unknown" and db.link_check(kx)["status"] == "retry"
     router.calls.clear()
     await LinkChecker(db, make_http(router, max_retries=0)).run(NOW + timedelta(minutes=30))
-    assert router.count(r"careers\.amd\.com") == 0  # unsupported: waits 3 days
-    assert router.count(WD_API) == 1                 # rate-limited: asked again
-    # Workday is now in its 15-min cooldown in that client; a fresh client (next scan) asks again
-    assert db.link_check(wd)["status"] == "retry"
+    assert router.calls == []  # unsupported waits 3 days, busy waits 6 h: nothing is asked every scan
+    for n in range(2, MAX_RETRIES + 1):
+        await LinkChecker(db, make_http(router, max_retries=0)).run(NOW + timedelta(hours=7 * n))
+    assert db.link_check(kx)["status"] == "unknown" and "keeps refusing" in db.link_check(kx)["detail"]
+    assert router.count(r"jibeapply") == MAX_RETRIES - 1
+
+
+async def test_paused_site_is_skipped_without_a_request_or_using_the_scan_limit(db, router):
+    wd = stale_job(db)
+    others = [stale_job(db, source_job_id=f"o{i}", title=f"Developer Intern {i}",
+                        url=f"https://careers.amd.com/jobs/{i}") for i in range(2)]
+    router.add("GET", r"careers\.amd\.com", httpx.Response(404))
+    http = make_http(router)
+    http._gate(WD).blocked_until = 10 ** 12  # Workday answered 429 earlier: paused
+    stats = await LinkChecker(db, http, limit=2).run(NOW)
+    assert router.count(r"myworkdayjobs") == 0
+    assert stats["blocked"] == 1 and stats["checked"] == 2 and stats["closed"] == 2
+    assert db.link_check(wd)["detail"] == "site blocks automated checks"
+    assert db.verified_closed_ids() == set(others)

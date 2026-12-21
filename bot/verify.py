@@ -35,7 +35,10 @@ SHORTENERS = {"go.vansh.nyc"}
 RECHECK_AFTER = timedelta(hours=72)  # closed / unsupported results are not re-checked before this
 # "unknown" for these reasons is final for RECHECK_AFTER; any other unknown (rate limit, server error, board
 # unavailable) is stored as "retry" and tried again on the next scan.
-FINAL_UNKNOWN = ("site not supported", "no link")
+FINAL_UNKNOWN = ("site not supported", "no link", "site blocks automated checks",
+                 "site keeps refusing automated checks")
+RETRY_AFTER = timedelta(hours=6)  # a busy / rate-limited site is asked again after this...
+MAX_RETRIES = 4  # ...and after this many refusals in a row it is left alone for RECHECK_AFTER
 
 
 @dataclass
@@ -252,7 +255,11 @@ class LinkChecker:
                 continue
             seen.add(url)
             ref = parse_ref(url)
-            result = await self._generic(url) if ref is None else await getattr(self, f"_{ref.ats}")(job, ref)
+            if hasattr(self.http, "is_paused") and self.http.is_paused(url):
+                # e.g. Workday after HTTP 429: don't send anything, and don't use up this scan's checks on it
+                result = CheckResult("unknown", detail="site blocks automated checks")
+            else:
+                result = await self._generic(url) if ref is None else await getattr(self, f"_{ref.ats}")(job, ref)
             if result.status in ("open", "moved"):
                 return result
             if result.status == "closed" or best is None:  # a clear "closed" beats "unknown"
@@ -261,21 +268,30 @@ class LinkChecker:
 
     # ------------------------------------------------------------------ scan step
     async def run(self, now: datetime, active_sources: set[str] | None = None) -> dict[str, int]:
-        stats = {"checked": 0, "open": 0, "moved": 0, "closed": 0, "unknown": 0, "retry": 0}
+        stats = {"checked": 0, "open": 0, "moved": 0, "closed": 0, "unknown": 0, "retry": 0, "blocked": 0}
         if self.limit <= 0:
             return stats
         stale = self.db.stale_job_ids(now, active_sources=active_sources)
-        recent = self.db.recent_link_checks(now - RECHECK_AFTER)
+        recent = self.db.recent_link_checks(now - RECHECK_AFTER, retry_since=now - RETRY_AFTER)
         todo = [j for j in (self.db.get_job(i) for i in stale - recent) if j]
         todo.sort(key=lambda j: -j.score)
-        for job in todo[: self.limit]:
+        for job in todo:
+            if stats["checked"] >= self.limit:
+                break
             try:
                 result = await self.check(job)
             except Exception:  # one odd page must not stop the scan
                 log.exception("Link check failed for job %s", job.id)
                 result = CheckResult("unknown", detail="error")
-            stats["checked"] += 1
             stored = "retry" if result.status == "unknown" and result.detail not in FINAL_UNKNOWN else result.status
+            prev = self.db.link_check(job.id) or {}
+            if stored == "retry" and prev.get("status") == "retry" and prev.get("attempts", 0) + 1 >= MAX_RETRIES:
+                stored, result.detail = "unknown", FINAL_UNKNOWN[3]  # stop asking for RECHECK_AFTER
+            if result.detail == FINAL_UNKNOWN[2]:
+                stats["blocked"] += 1  # no request was sent; doesn't count against this scan's limit
+                self.db.record_link_check(job.id, stored, result.url, result.detail, now)
+                continue
+            stats["checked"] += 1
             stats[stored] += 1
             self.db.record_link_check(job.id, stored, result.url, result.detail, now)
             if result.status in ("open", "moved") and result.url:
@@ -284,6 +300,7 @@ class LinkChecker:
         if stats["checked"]:
             log.info("Link check: %(checked)d possibly-closed postings checked on company sites — %(open)d still "
                      "open, %(moved)d re-posted (link updated), %(closed)d closed, %(unknown)d site not supported, "
-                     "%(retry)d to retry (site busy or rate-limited)", stats)
+                     "%(retry)d to retry in 6 h (site busy); %(blocked)d skipped (site blocks automated checks)",
+                     stats)
         return stats
 

@@ -279,12 +279,15 @@ def test_build_sources_from_config_and_errors():
 def test_shipped_sources_file_is_valid():
     from bot.config import load_sources_config
 
-    sources, errors = build_sources(load_sources_config("sources.toml"))
+    sources, errors = build_sources(load_sources_config("sources.toml"), include_disabled=True)
     assert errors == []
     kinds = {s.kind for s in sources}
     assert {"greenhouse", "lever", "ashby", "workday", "smartrecruiters", "eightfold", "github_listings",
             "markdown_table"} <= kinds
-    assert len(sources) >= 50
+    active = [s for s in sources if s.enabled]
+    assert len(active) >= 50
+    # Workday refuses automated requests (HTTP 429 since 2026-11-18): its sources ship turned off
+    assert not any(s.kind == "workday" for s in active)
 
 
 def test_vansh_season_without_year_uses_repo_year():
